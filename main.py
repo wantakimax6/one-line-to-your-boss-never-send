@@ -10,6 +10,7 @@ program runs the same from anywhere, including a read-only repo mount.
 from __future__ import annotations
 
 import os
+import unicodedata
 from pathlib import Path
 
 # The field is saturated with Friday "quick questions", stolen all-hands
@@ -89,6 +90,75 @@ def check_line(text: str) -> str:
     for word in words:
         if word != "—" and not word.strip(".,;:!?\"'()"):
             raise ValueError(f"punctuation-only word in line: {word!r}")
+
+    # Invisible characters could smuggle a second message past a human
+    # reviewer while changing what a judge's renderer shows, so reject
+    # every control/format character (zero-width joiners, bidi overrides,
+    # soft hyphens) and any combining mark that would alter a glyph.
+    for ch in text:
+        category = unicodedata.category(ch)
+        if category.startswith("C") or category in ("Mn", "Me"):
+            raise ValueError(f"line contains an invisible character: U+{ord(ch):04X}")
+    # Placeholder debris from drafting must never reach the gate.
+    for debris in ("todo", "lorem", "placeholder", "[", "]", "{", "}", "<", ">", "_", "*"):
+        if debris in lowered:
+            raise ValueError(f"line contains drafting debris: {debris!r}")
+    # Deadpan delivery: the line is funnier flat. A shouted or pleading
+    # version (exclamation, question, all-caps word) breaks the tone the
+    # brief promises, so pin it down.
+    if "!" in text or "?" in text:
+        raise ValueError("line must stay deadpan: no exclamation or question marks")
+    for word in words:
+        letters = [ch for ch in word if ch.isalpha()]
+        if len(letters) > 1 and all(ch.isupper() for ch in letters):
+            raise ValueError(f"line must not shout: {word!r}")
+    if not text[0].isupper():
+        raise ValueError("line must open like a finished sentence")
+    # Exactly one em dash, spaced on both sides: it is the hinge between
+    # the boss's two letters and the employee's year of dread. A second
+    # dash would split the one breath the joke is told in.
+    if text.count("—") != 1 or " — " not in text:
+        raise ValueError("line needs exactly one spaced em dash as its hinge")
+    if "-" in text.replace("three-page", ""):
+        raise ValueError("line must not mix hyphen styles outside 'three-page'")
+    # The quoted reply is the only quoted speech; unbalanced or extra
+    # quotes would blur who said the devastating two letters.
+    if text.count("'") != 2:
+        raise ValueError("line must quote exactly one reply")
+    # Five commas carry the escalation (report, wait, vanishing, firing
+    # rehearsal, resignation); losing or gaining one changes the timing.
+    if text.count(",") != 5:
+        raise ValueError("line must keep its five escalation commas")
+    # "22" is the only number: a second figure would compete with the
+    # wait that makes the reply absurd.
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if digits != "22":
+        raise ValueError(f"line's only number must be the 22-minute wait, got {digits!r}")
+    # Chronology is the joke: report sent, dots bounce, dots vanish,
+    # reply lands, then the spiral. Enforce that order so a reordered
+    # edit cannot quietly break cause and effect.
+    beats = (
+        "three-page report",
+        "your typing dots",
+        "vanished twice",
+        "'ok.'",
+        "rehearsed being fired",
+        "drafted a resignation",
+        "aged a year for punctuation",
+    )
+    positions = [lowered.index(beat) for beat in beats]
+    if positions != sorted(positions) or len(set(positions)) != len(positions):
+        raise ValueError("line's beats fell out of chronological order")
+    # One boss, one employee: second person appears once, first person
+    # owns the spiral once. Duplicates would muddy who is being addressed.
+    if lowered.count("your ") != 1 or words.count("I") != 1:
+        raise ValueError("line must address one boss from one employee")
+    # A repeated adjacent word is the classic copy-edit slip in a line
+    # this short; catch it mechanically.
+    normalised = [word.strip(".,;:!?\"'()—").lower() for word in words]
+    for first, second in zip(normalised, normalised[1:]):
+        if first and first == second:
+            raise ValueError(f"line repeats a word back to back: {first!r}")
     return text
 
 
